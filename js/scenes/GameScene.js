@@ -64,6 +64,10 @@ export class GameScene extends Phaser.Scene {
         // ---- Input ----
         this._setupInput();
 
+        // ---- Auto-pause when the player switches tab, app or window ----
+        this.game.events.on(Phaser.Core.Events.HIDDEN, this._pauseGame, this);
+        this.game.events.on(Phaser.Core.Events.BLUR, this._pauseGame, this);
+
         // ---- HUD (Phaser Text + Graphics, no HTML) ----
         this._createHUD();
 
@@ -159,6 +163,8 @@ export class GameScene extends Phaser.Scene {
     _pauseGame() {
         if (this.gameState !== GAME_STATES.PLAYING) return;
         this.gameState = GAME_STATES.PAUSED;
+        // A release over the pause screen never reaches the canvas, which would leave the gun firing
+        this.mouseDown = false;
         this.uiManager.showScreen('pause');
         this.audioManager.pauseMusic();
     }
@@ -523,10 +529,10 @@ export class GameScene extends Phaser.Scene {
         this.hudBanner = this.add.text(CANVAS.WIDTH / 2, CANVAS.HEIGHT * 0.35, '', textStyle(44))
             .setOrigin(0.5).setAlign('center').setDepth(HUD_DEPTH).setScrollFactor(0);
 
-        // Power-up indicators (right side)
+        // Power-up indicators (right side, below the pause and mute buttons)
         this.hudPowerupTexts = [];
         for (let i = 0; i < 3; i++) {
-            const t = this.add.text(CANVAS.WIDTH - 10, 10 + i * 22, '', textStyle(11, '#00ffff'))
+            const t = this.add.text(CANVAS.WIDTH - 10, 60 + i * 22, '', textStyle(11, '#00ffff'))
                 .setOrigin(1, 0).setDepth(HUD_DEPTH).setScrollFactor(0);
             this.hudPowerupTexts.push(t);
         }
@@ -655,9 +661,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     _getMovementDir() {
-        if (this.touchController && this.touchController.isActive()) {
-            return this.touchController.getDirection();
-        }
+        // Touchscreen laptops have both inputs, so only let the joystick win while it's in use
+        const touch = this.touchController.getDirection();
+        if (touch.x !== 0 || touch.y !== 0) { return touch; }
+
         let x = 0, y = 0;
         if (this.cursors.left.isDown  || this.keyA.isDown) x = -1;
         if (this.cursors.right.isDown || this.keyD.isDown) x =  1;
@@ -680,6 +687,7 @@ export class GameScene extends Phaser.Scene {
 
     _setupUICallbacks() {
         this.uiManager.setCallback('start',   () => this._startGame());
+        this.uiManager.setCallback('pause',   () => this._pauseGame());
         this.uiManager.setCallback('resume',  () => this._resumeGame());
         this.uiManager.setCallback('quit',    () => this._quitToMenu());
         this.uiManager.setCallback('restart', () => this._startGame());

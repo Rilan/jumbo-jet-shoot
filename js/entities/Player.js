@@ -1,5 +1,5 @@
 import { Entity } from './Entity.js';
-import { PLAYER, CANVAS, hexColor } from '../utils/Constants.js';
+import { PLAYER, CANVAS, POWERUPS, POWERUP_TYPES, SPECIAL_WEAPONS, hexColor } from '../utils/Constants.js';
 
 const DEPTH = 40;
 
@@ -26,6 +26,7 @@ export class Player extends Entity {
         this.rapidFireActive    = false;
         this.rapidFireTimer     = 0;
         this.weaponLevel        = 1;
+        this.clearSpecialWeapon();
 
         // Visuals
         this.thrustFlicker = 0;
@@ -62,6 +63,8 @@ export class Player extends Entity {
             if (this.rapidFireTimer <= 0) this.rapidFireActive = false;
         }
 
+        this.updateSpecialWeapon(deltaTime);
+
         this.thrustFlicker += deltaTime * 20;
         if (this.damageFlash > 0) this.damageFlash -= deltaTime * 5;
 
@@ -84,6 +87,32 @@ export class Player extends Entity {
     canShoot() { return this.fireCooldown <= 0; }
     getCurrentFireRate() { return this.rapidFireActive ? this.fireRate * 0.4 : this.fireRate; }
     shoot() { this.fireCooldown = this.getCurrentFireRate(); }
+
+    // ---- Special weapon: one at a time, so a new pick-up replaces the old one ----
+
+    equipSpecialWeapon(type, duration) {
+        this.specialWeapon   = type;
+        this.specialTimer    = duration;
+        this.specialCooldown = 0;
+    }
+
+    clearSpecialWeapon() { this.equipSpecialWeapon(null, 0); }
+
+    updateSpecialWeapon(deltaTime) {
+        if (!this.specialWeapon) { return; }
+        this.specialCooldown -= deltaTime;
+        this.specialTimer    -= deltaTime;
+        if (this.specialTimer <= 0) { this.clearSpecialWeapon(); }
+    }
+
+    canFireSpecial() { return this.specialWeapon !== null && this.specialCooldown <= 0; }
+    fireSpecial() { this.specialCooldown = SPECIAL_WEAPONS[this.specialWeapon].COOLDOWN; }
+
+    getDronePositions() {
+        const { OFFSET_X, OFFSET_Y } = SPECIAL_WEAPONS.drones;
+        const y = this.position.y + OFFSET_Y;
+        return [{ x: this.position.x - OFFSET_X, y }, { x: this.position.x + OFFSET_X, y }];
+    }
 
     getBulletSpawnPositions() {
         const bx = this.position.x;
@@ -119,6 +148,7 @@ export class Player extends Entity {
     respawn() {
         this.health = this.maxHealth;
         this.weaponLevel = Math.max(1, this.weaponLevel - 1);
+        this.clearSpecialWeapon();
         this.position.set(CANVAS.WIDTH / 2, CANVAS.HEIGHT - 80);
         this.invincible = true;
         this.invincibilityTimer = PLAYER.INVINCIBILITY_TIME;
@@ -137,6 +167,9 @@ export class Player extends Entity {
             case 'health': this.health = Math.min(this.health + 30, this.maxHealth); break;
             case 'life':   this.lives++; break;
             case 'rapid':  this.rapidFireActive = true; this.rapidFireTimer = duration; break;
+            case POWERUP_TYPES.MISSILE:
+            case POWERUP_TYPES.LASER:
+            case POWERUP_TYPES.DRONES: this.equipSpecialWeapon(type, duration); break;
         }
     }
 
@@ -145,6 +178,7 @@ export class Player extends Entity {
         if (this.shieldActive)     list.push({ type: 'shield', timer: this.shieldTimer });
         if (this.speedBoostActive) list.push({ type: 'speed',  timer: this.speedBoostTimer });
         if (this.rapidFireActive)  list.push({ type: 'rapid',  timer: this.rapidFireTimer });
+        if (this.specialWeapon)    list.push({ type: this.specialWeapon, timer: this.specialTimer });
         return list;
     }
 
@@ -156,6 +190,7 @@ export class Player extends Entity {
         this.position.set(CANVAS.WIDTH / 2, CANVAS.HEIGHT - 80);
         this.velocity.set(0, 0);
         this.weaponLevel = 1;
+        this.clearSpecialWeapon();
         this.invincible = this.shieldActive = this.speedBoostActive = this.rapidFireActive = false;
         this.fireCooldown = 0;
         this.trail = [];
@@ -233,6 +268,8 @@ export class Player extends Entity {
             g.fillPath();
         }
 
+        if (this.specialWeapon === POWERUP_TYPES.DRONES) { this._drawDrones(g); }
+
         // Shield ring
         if (this.shieldActive) {
             const pulse  = Math.sin(Date.now() / 100) * 3;
@@ -241,6 +278,17 @@ export class Player extends Entity {
             g.strokeCircle(0, 0, radius);
             g.fillStyle(0x00ffff, 0.15);
             g.fillCircle(0, 0, radius);
+        }
+    }
+
+    _drawDrones(g) {
+        for (const drone of this.getDronePositions()) {
+            const x = drone.x - this.position.x;
+            const y = drone.y - this.position.y;
+            g.fillStyle(hexColor(POWERUPS.COLORS.drones), 1);
+            g.fillTriangle(x, y - 11, x - 9, y + 8, x + 9, y + 8);
+            g.fillStyle(0xffffff, 1);
+            g.fillCircle(x, y + 1, 3);
         }
     }
 }

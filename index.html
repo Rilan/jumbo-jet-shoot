@@ -26,10 +26,32 @@
                     B &mdash; Bomb<br>
                     P / Escape &mdash; Pause
                 </p>
+                <p class="instructions">
+                    Collect missiles, lasers and drones &mdash; they fire with your gun
+                </p>
                 <p class="instructions touch-instructions">
                     Touch: Joystick to move, Fire to shoot, Bomb to clear the screen
                 </p>
-                <button id="start-button" class="menu-button">START GAME</button>
+                <button type="button" id="levels-button" class="menu-button">LEVELS</button>
+                <button type="button" id="start-button" class="menu-button">ENDLESS MODE</button>
+            </div>
+
+            <!-- Level Select Screen -->
+            <div id="levels-screen" class="screen hidden">
+                <h2>LEVELS</h2>
+                <p id="star-total"></p>
+                <ol id="level-grid"></ol>
+                <button type="button" id="levels-back-button" class="menu-button">BACK</button>
+            </div>
+
+            <!-- Level Result Screen -->
+            <div id="result-screen" class="screen hidden">
+                <h2 id="result-title"></h2>
+                <p id="result-score"></p>
+                <ul id="result-stars"></ul>
+                <button type="button" id="next-level-button" class="menu-button">NEXT LEVEL</button>
+                <button type="button" id="retry-level-button" class="menu-button">PLAY AGAIN</button>
+                <button type="button" id="result-levels-button" class="menu-button">LEVELS</button>
             </div>
 
             <!-- Pause Screen -->

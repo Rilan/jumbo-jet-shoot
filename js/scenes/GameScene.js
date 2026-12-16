@@ -1,18 +1,29 @@
 import { Player }           from '../entities/Player.js';
 import { Bullet, BossBullet } from '../entities/Bullet.js';
+import { Missile, LaserBolt } from '../entities/SpecialShots.js';
 import { CollisionManager }  from '../core/CollisionManager.js';
 import { SpawnManager }      from '../core/SpawnManager.js';
 import { ComboTracker }      from '../core/ComboTracker.js';
+import { LEVELS }            from '../core/Levels.js';
+import { ChallengeTracker, CHALLENGE_STATUS } from '../core/Challenges.js';
+import { LevelProgress }     from '../core/LevelProgress.js';
 import { UIManager }         from '../ui/UIManager.js';
 import { ScorePopups }       from '../ui/ScorePopups.js';
 import { TouchController }   from '../core/TouchController.js';
 import { AudioManager }      from '../core/AudioManager.js';
-import { CANVAS, GAME_STATES, ENEMIES, EFFECTS, BANNER, BOMB, BOSS_SPECIALS }
+import { CANVAS, GAME_STATES, ENEMIES, EFFECTS, BANNER, BOMB, BOSS_SPECIALS,
+         POWERUP_TYPES, SPECIAL_WEAPONS, LEVEL_END_DELAY }
     from '../utils/Constants.js';
 
 // HUD depth — above all game objects
 const HUD_DEPTH = 90;
 const HP_BAR_WIDTH = 100;
+
+const CHALLENGE_COLORS = {
+    [CHALLENGE_STATUS.OPEN]:   '#ffffff',
+    [CHALLENGE_STATUS.MET]:    '#00ff00',
+    [CHALLENGE_STATUS.FAILED]: '#ff6666'
+};
 
 /**
  * GameScene — main Phaser scene.
@@ -36,6 +47,7 @@ export class GameScene extends Phaser.Scene {
 
         // ---- Explosion particles (manual, rendered on shared graphics) ----
         this.explosions    = [];
+        this.blasts        = [];
         this.fxGraphics    = this.add.graphics().setDepth(50);
 
         // ---- Game state ----
@@ -43,6 +55,12 @@ export class GameScene extends Phaser.Scene {
         this.score     = 0;
         this.bombs     = BOMB.STARTING;
         this.bombWave  = null;
+
+        // ---- Level state: all null in endless mode ----
+        this.levelIndex    = null;
+        this.challenge     = null;
+        this.levelEndTimer = null;
+        this.levelProgress = new LevelProgress();
 
         // ---- Entity arrays ----
         this.player        = null;
@@ -121,14 +139,16 @@ export class GameScene extends Phaser.Scene {
         this._updateHUD();
 
         // ---- Game-over check ----
-        if (this.player.isGameOver()) this._gameOver();
+        if (this.player.isGameOver()) { this._gameOver(); return; }
+        this._updateLevel(dt);
     }
 
     // =====================================================================
     //  GAME FLOW
     // =====================================================================
 
-    _startGame() {
+    /** @param {number|null} levelIndex  Level to play, or null for endless mode */
+    _startGame(levelIndex = null) {
         this.gameState = GAME_STATES.PLAYING;
         this.score     = 0;
         this.bombs     = BOMB.STARTING;
@@ -147,7 +167,7 @@ export class GameScene extends Phaser.Scene {
         this.boss          = null;
         this.explosions    = [];
 
-        this.spawnManager.reset();
+        this._setupMode(levelIndex);
         this.comboTracker.reset();
 
         this.uiManager.showScreen('game');
@@ -158,6 +178,49 @@ export class GameScene extends Phaser.Scene {
         this.audioManager.init();
         this.audioManager.resume();
         this.audioManager.startMusic();
+    }
+
+    _setupMode(levelIndex) {
+        this.levelIndex    = levelIndex;
+        this.levelEndTimer = null;
+        if (levelIndex === null) {
+            this.challenge = null;
+            this.spawnManager.reset();
+            return;
+        }
+
+        const level    = LEVELS[levelIndex];
+        this.challenge = new ChallengeTracker(level.challenge);
+        this.player.weaponLevel = level.weaponLevel;
+        this.spawnManager.startLevel(level, levelIndex);
+    }
+
+    _showLevels() {
+        this._quitToMenu();
+        this.uiManager.showLevels(this.levelProgress);
+    }
+
+    _updateLevel(dt) {
+        if (!this.challenge) { return; }
+        if (this.levelEndTimer === null) {
+            this.challenge.update(dt);
+            return;
+        }
+        this.levelEndTimer -= dt;
+        if (this.levelEndTimer <= 0) { this._completeLevel(); }
+    }
+
+    _completeLevel() {
+        const earned = this.challenge.getEarnedStars();
+        this.levelProgress.record(this.levelIndex, earned);
+        this._endLevel(earned);
+        this.audioManager.playLevelComplete();
+    }
+
+    /** @param {string[]|null} earned  Stars won, or null if the level was lost */
+    _endLevel(earned) {
+        this._stopPlay(GAME_STATES.LEVEL_END);
+        this.uiManager.showLevelResult({ levelIndex: this.levelIndex, score: this.score, earned });
     }
 
     _pauseGame() {
@@ -186,14 +249,22 @@ export class GameScene extends Phaser.Scene {
     }
 
     _gameOver() {
-        this.gameState = GAME_STATES.GAME_OVER;
+        if (this.challenge) {
+            this._endLevel(null);
+        } else {
+            this._stopPlay(GAME_STATES.GAME_OVER);
+            this.uiManager.showGameOver(this.score);
+        }
+        this.audioManager.playGameOver();
+    }
+
+    _stopPlay(state) {
+        this.gameState = state;
         this.scorePopups.clear();
         // Otherwise the game keys can't be typed into the leaderboard name field
         this.input.keyboard.disableGlobalCapture();
         this._showHUD(false);
-        this.uiManager.showGameOver(this.score);
         this.audioManager.stopMusic();
-        this.audioManager.playGameOver();
     }
 
     // =====================================================================
@@ -220,6 +291,7 @@ export class GameScene extends Phaser.Scene {
 
     _detonateBomb() {
         this.bombs--;
+        this.challenge?.recordBomb();
         this.bombWave = { x: this.player.position.x, y: this.player.position.y, radius: 0 };
         this.player.grantInvincibility(BOMB.INVINCIBILITY);
         this.cameras.main.shake(300, 0.01);
@@ -242,6 +314,9 @@ export class GameScene extends Phaser.Scene {
         if (this.inputAdapter.isShooting() && this.player.canShoot()) {
             this._playerShoot();
         }
+        if (this.inputAdapter.isShooting() && this.player.canFireSpecial()) {
+            this._fireSpecialWeapon();
+        }
     }
 
     _playerShoot() {
@@ -255,18 +330,66 @@ export class GameScene extends Phaser.Scene {
         this.audioManager.playShoot();
     }
 
+    _fireSpecialWeapon() {
+        switch (this.player.specialWeapon) {
+            case POWERUP_TYPES.MISSILE: this._fireMissiles(); break;
+            case POWERUP_TYPES.LASER:   this._fireLaser(); break;
+            case POWERUP_TYPES.DRONES:  this._fireDrones(); break;
+        }
+        this.player.fireSpecial();
+    }
+
+    _fireMissiles() {
+        const { x, y }  = this.player.position;
+        const offset    = SPECIAL_WEAPONS.missile.MUZZLE_OFFSET;
+        const distance  = t => Math.hypot(t.position.x - x, t.position.y - y);
+        const targets   = this._getMissileTargets().sort((a, b) => distance(a) - distance(b));
+        // Send the pair after different targets when there are two
+        const [first, second = first] = targets;
+        this.playerBullets.push(
+            new Missile(this, x - offset, y, first),
+            new Missile(this, x + offset, y, second)
+        );
+        this.audioManager.playMissile();
+    }
+
+    _getMissileTargets() {
+        const targets = this.enemies.filter(e => e.isActive() && e.position.y > 0);
+        if (this.boss?.isFighting()) { targets.push(this.boss); }
+        return targets;
+    }
+
+    _fireLaser() {
+        const { position, height } = this.player;
+        this.playerBullets.push(new LaserBolt(this, position.x, position.y - height / 2));
+        this.audioManager.playLaser();
+    }
+
+    _fireDrones() {
+        for (const { x, y } of this.player.getDronePositions()) {
+            this.playerBullets.push(
+                new Bullet(this, x, y, -Math.PI / 2, this.player.bulletSpeed, SPECIAL_WEAPONS.drones.DAMAGE)
+            );
+        }
+    }
+
     _updateBullets(dt) {
-        for (const b of this.playerBullets) b.update(dt);
+        const targets = this._getMissileTargets();
+        for (const b of this.playerBullets) b.update(dt, targets);
         for (const b of this.enemyBullets)  b.update(dt);
         this.playerBullets = this.playerBullets.filter(b => b.isActive());
         this.enemyBullets  = this.enemyBullets.filter(b => b.isActive());
     }
 
     _updateEnemies(dt) {
+        // Clear last frame's kills first, so they aren't mistaken for enemies that got past
+        this.enemies = this.enemies.filter(e => e.isActive());
         for (const e of this.enemies) {
             e.update(dt, this.player.position);
             if (e.canShoot()) this._enemyShoot(e);
         }
+        // From here, enemies only go inactive by flying off the bottom
+        this.challenge?.recordEscapes(this.enemies.filter(e => !e.isActive()).length);
         this.enemies = this.enemies.filter(e => e.isActive());
     }
 
@@ -322,6 +445,12 @@ export class GameScene extends Phaser.Scene {
         this.cameras.main.shake(500, 0.015);
         this.audioManager.playBossDestroyed();
 
+        if (this.challenge) {
+            // Nothing may hurt the player once the level is won
+            this.levelEndTimer = LEVEL_END_DELAY;
+            this.player.grantInvincibility(LEVEL_END_DELAY + 1);
+        }
+
         for (let i = 0; i < 3; i++) {
             this.powerUps.push(
                 this.spawnManager.createPowerUp(this,
@@ -368,10 +497,16 @@ export class GameScene extends Phaser.Scene {
 
         if (res.playerHit) {
             const dmg = res.bulletDamage || res.collisionDamage || 10;
-            this.player.takeDamage(dmg);
+            const lostLife = this.player.takeDamage(dmg);
+            this.challenge?.recordHit(lostLife);
             this.comboTracker.reset();
             this.cameras.main.shake(EFFECTS.SCREEN_SHAKE_DURATION, EFFECTS.SCREEN_SHAKE_INTENSITY);
             this.audioManager.playPlayerHit();
+        }
+
+        for (const { x, y } of res.blasts) {
+            this.blasts.push({ x, y, age: 0 });
+            this._createExplosion(x, y, 0.6);
         }
 
         for (const d of res.enemiesDestroyed) { this._onEnemyDestroyed(d); }
@@ -398,6 +533,7 @@ export class GameScene extends Phaser.Scene {
         const previous   = this.comboTracker.getMultiplier();
         const points     = this.comboTracker.registerKill(baseScore);
         const multiplier = this.comboTracker.getMultiplier();
+        this.challenge?.recordCombo(this.comboTracker.count);
 
         this.score += points;
         this.scorePopups.add(position.x, position.y, points, multiplier);
@@ -438,6 +574,9 @@ export class GameScene extends Phaser.Scene {
         }
         this.explosions = this.explosions.filter(p => p.life > 0);
 
+        for (const blast of this.blasts) { blast.age += dt; }
+        this.blasts = this.blasts.filter(b => b.age < SPECIAL_WEAPONS.missile.BLAST_DURATION);
+
         if (!this.bombWave) { return; }
         this.bombWave.radius += BOMB.WAVE_SPEED * dt;
         if (this.bombWave.radius > BOMB.WAVE_MAX_RADIUS) { this.bombWave = null; }
@@ -452,6 +591,13 @@ export class GameScene extends Phaser.Scene {
         for (const p of this.explosions) {
             this.fxGraphics.fillStyle(p.color, p.life);
             this.fxGraphics.fillCircle(p.x, p.y, p.size);
+        }
+
+        const { BLAST_RADIUS, BLAST_DURATION } = SPECIAL_WEAPONS.missile;
+        for (const { x, y, age } of this.blasts) {
+            const progress = age / BLAST_DURATION;
+            this.fxGraphics.lineStyle(5, 0xffaa33, 1 - progress);
+            this.fxGraphics.strokeCircle(x, y, BLAST_RADIUS * progress);
         }
 
         if (!this.bombWave) { return; }
@@ -516,6 +662,9 @@ export class GameScene extends Phaser.Scene {
         // Bombs
         this.hudBombs = this.add.text(10, 58, '', textStyle(13, '#ffcc00')).setDepth(HUD_DEPTH).setScrollFactor(0);
 
+        // Challenge progress (levels only)
+        this.hudChallenge = this.add.text(10, 76, '', textStyle(13)).setDepth(HUD_DEPTH).setScrollFactor(0);
+
         // Score (centred)
         this.hudScore = this.add.text(CANVAS.WIDTH / 2, 10, 'SCORE: 0', textStyle(18))
             .setOrigin(0.5, 0).setDepth(HUD_DEPTH).setScrollFactor(0);
@@ -531,7 +680,7 @@ export class GameScene extends Phaser.Scene {
 
         // Power-up indicators (right side, below the pause and mute buttons)
         this.hudPowerupTexts = [];
-        for (let i = 0; i < 3; i++) {
+        for (let i = 0; i < 4; i++) {
             const t = this.add.text(CANVAS.WIDTH - 10, 60 + i * 22, '', textStyle(11, '#00ffff'))
                 .setOrigin(1, 0).setDepth(HUD_DEPTH).setScrollFactor(0);
             this.hudPowerupTexts.push(t);
@@ -548,7 +697,7 @@ export class GameScene extends Phaser.Scene {
 
     _showHUD(visible) {
         const els = [
-            this.hudHpLabel, this.hudHealthBg, this.hudLives, this.hudBombs,
+            this.hudHpLabel, this.hudHealthBg, this.hudLives, this.hudBombs, this.hudChallenge,
             this.hudScore, this.hudCombo, this.hudBanner, this.hudBossLabel, this.hudBossGroup,
             ...this.hudPowerupTexts
         ];
@@ -557,7 +706,17 @@ export class GameScene extends Phaser.Scene {
     }
 
     _showWaveBanner() {
-        this._showBanner(`WAVE ${this.spawnManager.getWaveNumber() + 1}`, BANNER.WAVE_COLOR);
+        this._showBanner(this._getWaveTitle(), BANNER.WAVE_COLOR);
+    }
+
+    _getWaveTitle() {
+        if (!this.challenge) { return `WAVE ${this.spawnManager.getWaveNumber() + 1}`; }
+
+        const { name, waves } = LEVELS[this.levelIndex];
+        const { wavesCleared } = this.spawnManager;
+        return wavesCleared === 0
+            ? `LEVEL ${this.levelIndex + 1}\n${name}`
+            : `WAVE ${wavesCleared + 1} OF ${waves}`;
     }
 
     _showBanner(text, color) {
@@ -587,6 +746,9 @@ export class GameScene extends Phaser.Scene {
         // Lives
         this.hudLives.setText(`LIVES: ${this.player.lives}`);
         this.hudBombs.setText(`BOMBS: ${this.bombs}`);
+
+        this.hudChallenge.setText(this.challenge?.getProgressText() ?? '');
+        if (this.challenge) { this.hudChallenge.setColor(CHALLENGE_COLORS[this.challenge.getStatus()]); }
 
         // Score
         this.hudScore.setText(`SCORE: ${this.score.toLocaleString()}`);
@@ -692,6 +854,10 @@ export class GameScene extends Phaser.Scene {
         this.uiManager.setCallback('quit',    () => this._quitToMenu());
         this.uiManager.setCallback('restart', () => this._startGame());
         this.uiManager.setCallback('menu',    () => this._quitToMenu());
+        this.uiManager.setCallback('levels',     () => this._showLevels());
+        this.uiManager.setCallback('playLevel',  index => this._startGame(index));
+        this.uiManager.setCallback('nextLevel',  () => this._startGame(this.levelIndex + 1));
+        this.uiManager.setCallback('retryLevel', () => this._startGame(this.levelIndex));
     }
 
     // =====================================================================
@@ -714,6 +880,7 @@ export class GameScene extends Phaser.Scene {
         this.enemies       = [];
         this.powerUps      = [];
         this.explosions    = [];
+        this.blasts        = [];
         this.bombWave      = null;
         this.scorePopups.clear();
     }

@@ -20,12 +20,16 @@ export class SpawnManager {
 
         if (this.bossActive) return result;
 
-        const boss = this.checkBossSpawn(scene, score);
+        const boss = this.level
+            ? this.checkLevelBossSpawn(scene, currentEnemyCount)
+            : this.checkBossSpawn(scene, score);
         if (boss) {
             result.boss  = boss;
             this.bossActive = true;
             return result;
         }
+
+        if (this.areLevelWavesDone()) { return result; }
 
         this.spawnTimer -= deltaTime;
         if (this.spawnTimer <= 0) {
@@ -39,7 +43,7 @@ export class SpawnManager {
             this.spawnTimer = this.spawnInterval * intervals + (Math.random() - 0.5) * 0.5;
             if (this.enemiesSpawnedInWave >= this.enemiesPerWave) {
                 this.advanceWave();
-                result.waveStarted = true;
+                result.waveStarted = !this.areLevelWavesDone();
             }
         }
 
@@ -106,8 +110,21 @@ export class SpawnManager {
         return createBoss(scene, CANVAS.WIDTH / 2, -80, this.bossLevel);
     }
 
+    /** A level's boss arrives once its waves are over and the screen is clear. */
+    checkLevelBossSpawn(scene, enemyCount) {
+        if (!this.areLevelWavesDone() || enemyCount > 0) { return null; }
+        return createBoss(scene, CANVAS.WIDTH / 2, -80, this.bossLevel);
+    }
+
+    areLevelWavesDone() {
+        return this.level !== null && this.wavesCleared >= this.level.waves;
+    }
+
     /** @param {number} score  Score including the boss reward */
     onBossDefeated(score) {
+        // The boss ends a level, so leave spawning stopped
+        if (this.level) { return; }
+
         this.bossActive  = false;
         this.spawnTimer  = 3;
 
@@ -117,10 +134,15 @@ export class SpawnManager {
     }
 
     advanceWave() {
-        this.waveNumber++;
-        this.enemiesSpawnedInWave = 0;
-        this.enemiesPerWave = Math.min(20, 10 + this.waveNumber * 2);
+        this.wavesCleared++;
+        this.setWave(this.waveNumber + 1);
         this.spawnTimer = SPAWN.WAVE_BREAK;
+    }
+
+    setWave(waveNumber) {
+        this.waveNumber = waveNumber;
+        this.enemiesSpawnedInWave = 0;
+        this.enemiesPerWave = Math.min(20, 10 + waveNumber * 2);
         this.updateEnemyWeights();
     }
 
@@ -148,7 +170,18 @@ export class SpawnManager {
         return new PowerUp(scene, x, y, getRandomPowerUpType());
     }
 
+    /** @param {number} levelIndex */
+    startLevel(level, levelIndex) {
+        this.reset();
+        this.level         = level;
+        this.spawnInterval = level.spawnInterval;
+        this.bossLevel     = levelIndex + 1;
+        this.setWave(level.startWave);
+    }
+
     reset() {
+        this.level         = null; // endless mode
+        this.wavesCleared  = 0;
         this.spawnTimer    = SPAWN.INITIAL_DELAY;
         this.spawnInterval = SPAWN.MAX_INTERVAL;
         this.difficulty    = 1;

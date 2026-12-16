@@ -118,9 +118,15 @@ export class Player extends Entity {
 
     respawn() {
         this.health = this.maxHealth;
+        this.weaponLevel = Math.max(1, this.weaponLevel - 1);
         this.position.set(CANVAS.WIDTH / 2, CANVAS.HEIGHT - 80);
         this.invincible = true;
         this.invincibilityTimer = PLAYER.INVINCIBILITY_TIME;
+    }
+
+    grantInvincibility(seconds) {
+        this.invincible = true;
+        this.invincibilityTimer = Math.max(this.invincibilityTimer, seconds);
     }
 
     applyPowerUp(type, duration) {

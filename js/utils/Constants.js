@@ -55,11 +55,25 @@ export const BOSS = {
     SCORE_MULTIPLIER: 10,
     COLOR: '#cc0000',
     SPAWN_THRESHOLDS: [1000, 3000, 6000, 10000],
+    // Points to earn after a boss dies before the next, per level of the boss beaten
+    SCORE_GAP_PER_LEVEL: 3000,
+    // Applied for each level beyond the last spawn threshold
+    ENDLESS: { HEALTH_STEP: 0.1, COOLDOWN_STEP: 0.08, MIN_COOLDOWN_SCALE: 0.5 },
+    SPECIAL_COOLDOWN: 6,
+    // Each boss type lists one attack pattern per phase
     PHASES: [
-        { healthPercent: 100, pattern: 'spread' },
-        { healthPercent: 66,  pattern: 'circle' },
-        { healthPercent: 33,  pattern: 'aimed'  }
+        { healthPercent: 100 },
+        { healthPercent: 66 },
+        { healthPercent: 33 }
     ]
+};
+
+/** Signature boss attacks. WARN is how long the danger zone shows first, in seconds. */
+export const BOSS_SPECIALS = {
+    WALL:   { WARN: 0.9, GAP_WIDTH: 110, SPACING: 30, SPEED: 190 },
+    LASER:  { WARN: 1.1, DURATION: 1.8, SWEEP_FRACTION: 0.6, WIDTH: 16, DAMAGE: 25 },
+    SUMMON: { WARN: 0.8, COUNT: 3, SPACING: 46, SCORE: 50, MAX_ENEMIES: 6 },
+    CHARGE: { WARN: 1, SPEED: 620, RETURN_SPEED: 280, FLOOR_MARGIN: 90 }
 };
 
 export const BULLET = {
@@ -101,7 +115,53 @@ export const SPAWN = {
     INITIAL_DELAY: 2,
     MIN_INTERVAL: 0.5,
     MAX_INTERVAL: 2,
-    DIFFICULTY_INCREASE: 0.001
+    DIFFICULTY_INCREASE: 0.007, // reaches MIN_INTERVAL after about 3.5 minutes
+    WAVE_BREAK: 2
+};
+
+/** Per-wave enemy scaling. Wave numbers are zero-based. */
+export const WAVE_SCALING = {
+    HEALTH_START_WAVE: 2,
+    HEALTH_STEP: 0.12,
+    MAX_HEALTH: 3,
+    SPEED_STEP: 0.05,
+    MAX_SPEED: 1.6
+};
+
+export const COMBO = {
+    WINDOW: 3,
+    KILLS_PER_LEVEL: 5,
+    MAX_MULTIPLIER: 4,
+    MIN_VISIBLE: 2
+};
+
+export const FORMATION = {
+    START_WAVE: 1, // zero-based, so formations begin in wave 2
+    BASE_CHANCE: 0.3,
+    CHANCE_STEP: 0.05,
+    MAX_CHANCE: 0.6,
+    DELAY_PER_SHIP: 0.5, // spawn intervals to wait per ship in the formation
+    DRIFT_SPEED: 70
+};
+
+export const BOMB = {
+    STARTING: 2,
+    MAX: 3,
+    INVINCIBILITY: 1,
+    WAVE_SPEED: 1400,
+    WAVE_MAX_RADIUS: 900
+};
+
+export const SCORE_POPUP = {
+    DURATION: 0.8,
+    RISE_SPEED: 50
+};
+
+export const BANNER = {
+    WAVE_COLOR: '#00ffff',
+    WARNING_COLOR: '#ff4444',
+    DURATION: 1.8,
+    FADE: 0.4
 };
 
 export const COLORS = {

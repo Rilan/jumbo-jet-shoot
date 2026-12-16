@@ -2,14 +2,17 @@ import { Player }           from '../entities/Player.js';
 import { Bullet, BossBullet } from '../entities/Bullet.js';
 import { CollisionManager }  from '../core/CollisionManager.js';
 import { SpawnManager }      from '../core/SpawnManager.js';
+import { ComboTracker }      from '../core/ComboTracker.js';
 import { UIManager }         from '../ui/UIManager.js';
+import { ScorePopups }       from '../ui/ScorePopups.js';
 import { TouchController }   from '../core/TouchController.js';
 import { AudioManager }      from '../core/AudioManager.js';
-import { CANVAS, GAME_STATES, PLAYER, ENEMIES, COLORS, EFFECTS, hexColor }
+import { CANVAS, GAME_STATES, ENEMIES, EFFECTS, BANNER, BOMB, BOSS_SPECIALS }
     from '../utils/Constants.js';
 
 // HUD depth — above all game objects
 const HUD_DEPTH = 90;
+const HP_BAR_WIDTH = 100;
 
 /**
  * GameScene — main Phaser scene.
@@ -38,6 +41,8 @@ export class GameScene extends Phaser.Scene {
         // ---- Game state ----
         this.gameState = GAME_STATES.MENU;
         this.score     = 0;
+        this.bombs     = BOMB.STARTING;
+        this.bombWave  = null;
 
         // ---- Entity arrays ----
         this.player        = null;
@@ -50,12 +55,18 @@ export class GameScene extends Phaser.Scene {
         // ---- Managers ----
         this.collisionManager = new CollisionManager();
         this.spawnManager     = new SpawnManager();
+        this.comboTracker     = new ComboTracker();
+        this.scorePopups      = new ScorePopups(this);
         this.audioManager     = new AudioManager();
         this.touchController  = new TouchController();
         this.touchController.init();
 
         // ---- Input ----
         this._setupInput();
+
+        // ---- Auto-pause when the player switches tab, app or window ----
+        this.game.events.on(Phaser.Core.Events.HIDDEN, this._pauseGame, this);
+        this.game.events.on(Phaser.Core.Events.BLUR, this._pauseGame, this);
 
         // ---- HUD (Phaser Text + Graphics, no HTML) ----
         this._createHUD();
@@ -76,6 +87,7 @@ export class GameScene extends Phaser.Scene {
         const dt = delta / 1000;
 
         this._handlePause();
+        this._handleBomb();
         this._updateStars(dt);
         this._drawStars();
 
@@ -91,8 +103,11 @@ export class GameScene extends Phaser.Scene {
         this._updateBoss(dt);
         this._updatePowerUps(dt);
         this._updateSpawning(dt);
+        this._updateCombo(dt);
         this._updateCollisions();
+        this._updateBanner(dt);
         this._updateFX(dt);
+        this.scorePopups.update(dt);
 
         // ---- Draw all entities ----
         this.player.draw();
@@ -116,6 +131,8 @@ export class GameScene extends Phaser.Scene {
     _startGame() {
         this.gameState = GAME_STATES.PLAYING;
         this.score     = 0;
+        this.bombs     = BOMB.STARTING;
+        this.input.keyboard.enableGlobalCapture();
 
         // Destroy leftover entities
         this._clearEntities();
@@ -131,10 +148,12 @@ export class GameScene extends Phaser.Scene {
         this.explosions    = [];
 
         this.spawnManager.reset();
+        this.comboTracker.reset();
 
         this.uiManager.showScreen('game');
         this._hideBossHealthHUD();
         this._showHUD(true);
+        this._showWaveBanner();
 
         this.audioManager.init();
         this.audioManager.resume();
@@ -144,6 +163,8 @@ export class GameScene extends Phaser.Scene {
     _pauseGame() {
         if (this.gameState !== GAME_STATES.PLAYING) return;
         this.gameState = GAME_STATES.PAUSED;
+        // A release over the pause screen never reaches the canvas, which would leave the gun firing
+        this.mouseDown = false;
         this.uiManager.showScreen('pause');
         this.audioManager.pauseMusic();
     }
@@ -166,6 +187,9 @@ export class GameScene extends Phaser.Scene {
 
     _gameOver() {
         this.gameState = GAME_STATES.GAME_OVER;
+        this.scorePopups.clear();
+        // Otherwise the game keys can't be typed into the leaderboard name field
+        this.input.keyboard.disableGlobalCapture();
         this._showHUD(false);
         this.uiManager.showGameOver(this.score);
         this.audioManager.stopMusic();
@@ -183,6 +207,33 @@ export class GameScene extends Phaser.Scene {
             if (this.gameState === GAME_STATES.PLAYING)  this._pauseGame();
             else if (this.gameState === GAME_STATES.PAUSED) this._resumeGame();
         }
+    }
+
+    _handleBomb() {
+        // Read both inputs every frame so a press while paused doesn't fire on resume
+        const keyPressed   = Phaser.Input.Keyboard.JustDown(this.keyB);
+        const touchPressed = this.touchController.consumeBombPress();
+        if (!keyPressed && !touchPressed) { return; }
+        if (this.gameState !== GAME_STATES.PLAYING || this.bombs <= 0) { return; }
+        this._detonateBomb();
+    }
+
+    _detonateBomb() {
+        this.bombs--;
+        this.bombWave = { x: this.player.position.x, y: this.player.position.y, radius: 0 };
+        this.player.grantInvincibility(BOMB.INVINCIBILITY);
+        this.cameras.main.shake(300, 0.01);
+        this.audioManager.playBossDestroyed();
+
+        for (const bullet of this.enemyBullets) { bullet.destroy(); }
+        this.enemyBullets = [];
+
+        const onScreen = this.enemies.filter(e => e.position.y > -e.height / 2);
+        for (const enemy of onScreen) {
+            enemy.destroy();
+            this._onEnemyDestroyed({ position: enemy.position, score: enemy.score });
+        }
+        this.enemies = this.enemies.filter(e => e.isActive());
     }
 
     _updatePlayer(dt) {
@@ -232,25 +283,41 @@ export class GameScene extends Phaser.Scene {
         this.boss.update(dt, this.player.position);
 
         if (this.boss.canAttack()) this._bossAttack();
+        this._releaseBossSpecial();
 
         if (this.boss.isFighting()) {
-            this._showBossHealthHUD(`BOSS LV.${this.boss.level}`, this.boss.getHealthPercent());
+            this._showBossHealthHUD(`${this.boss.name} LV.${this.boss.level}`, this.boss.getHealthPercent());
         }
 
         if (this.boss.state === 'defeated') this._onBossDefeated();
     }
 
     _bossAttack() {
-        for (const shot of this.boss.getAttackPattern(this.player.position)) {
+        this._fireBossShots(this.boss.getAttackPattern(this.player.position));
+        this.boss.attack();
+    }
+
+    _fireBossShots(shots) {
+        for (const shot of shots) {
             this.enemyBullets.push(
                 new BossBullet(this, shot.x, shot.y, shot.angle, shot.speed, 20)
             );
         }
-        this.boss.attack();
+    }
+
+    _releaseBossSpecial() {
+        const { shots, summons } = this.boss.takePending();
+        this._fireBossShots(shots);
+
+        const room    = Math.max(0, BOSS_SPECIALS.SUMMON.MAX_ENEMIES - this.enemies.length);
+        const escorts = summons.slice(0, room).map(s => this.spawnManager.spawnEscort(this, s));
+        this.enemies.push(...escorts);
     }
 
     _onBossDefeated() {
         this.score += this.boss.score;
+        this.bombs  = Math.min(BOMB.MAX, this.bombs + 1);
+        this.scorePopups.add(this.boss.position.x, this.boss.position.y, this.boss.score);
         this._createExplosion(this.boss.position.x, this.boss.position.y, 3);
         this.cameras.main.shake(500, 0.015);
         this.audioManager.playBossDestroyed();
@@ -264,8 +331,9 @@ export class GameScene extends Phaser.Scene {
             );
         }
 
+        this.boss.destroy();
         this.boss = null;
-        this.spawnManager.onBossDefeated();
+        this.spawnManager.onBossDefeated(this.score);
         this._hideBossHealthHUD();
     }
 
@@ -277,7 +345,18 @@ export class GameScene extends Phaser.Scene {
     _updateSpawning(dt) {
         const spawned = this.spawnManager.update(this, dt, this.score, this.enemies.length);
         this.enemies.push(...spawned.enemies);
-        if (spawned.boss) this.boss = spawned.boss;
+        if (spawned.boss) {
+            this.boss = spawned.boss;
+            this._showBanner(`WARNING\n${this.boss.name}`, BANNER.WARNING_COLOR);
+            this.audioManager.playBossWarning();
+        }
+        if (spawned.waveStarted) { this._showWaveBanner(); }
+    }
+
+    _updateCombo(dt) {
+        // Bosses leave few other targets, so hold the combo until it ends
+        if (this.boss) { return; }
+        this.comboTracker.update(dt);
     }
 
     _updateCollisions() {
@@ -290,25 +369,39 @@ export class GameScene extends Phaser.Scene {
         if (res.playerHit) {
             const dmg = res.bulletDamage || res.collisionDamage || 10;
             this.player.takeDamage(dmg);
+            this.comboTracker.reset();
             this.cameras.main.shake(EFFECTS.SCREEN_SHAKE_DURATION, EFFECTS.SCREEN_SHAKE_INTENSITY);
             this.audioManager.playPlayerHit();
         }
 
-        for (const d of res.enemiesDestroyed) {
-            this.score += d.score;
-            this._createExplosion(d.position.x, d.position.y);
-            this.audioManager.playEnemyDestroyed();
-            if (d.score > 0 && this.spawnManager.shouldDropPowerUp()) {
-                this.powerUps.push(
-                    this.spawnManager.createPowerUp(this, d.position.x, d.position.y)
-                );
-            }
-        }
+        for (const d of res.enemiesDestroyed) { this._onEnemyDestroyed(d); }
 
         for (const c of res.powerUpsCollected) {
             this.player.applyPowerUp(c.type, c.duration);
             this.audioManager.playPowerUp();
         }
+    }
+
+    _onEnemyDestroyed({ position, score }) {
+        this._createExplosion(position.x, position.y);
+        this.audioManager.playEnemyDestroyed();
+
+        // Ramming an enemy scores nothing and doesn't count as a kill
+        if (score <= 0) { return; }
+        this._awardKill(position, score);
+        if (this.spawnManager.shouldDropPowerUp()) {
+            this.powerUps.push(this.spawnManager.createPowerUp(this, position.x, position.y));
+        }
+    }
+
+    _awardKill(position, baseScore) {
+        const previous   = this.comboTracker.getMultiplier();
+        const points     = this.comboTracker.registerKill(baseScore);
+        const multiplier = this.comboTracker.getMultiplier();
+
+        this.score += points;
+        this.scorePopups.add(position.x, position.y, points, multiplier);
+        if (multiplier > previous) { this.audioManager.playComboUp(multiplier); }
     }
 
     // =====================================================================
@@ -344,6 +437,10 @@ export class GameScene extends Phaser.Scene {
             p.size *= 0.98;
         }
         this.explosions = this.explosions.filter(p => p.life > 0);
+
+        if (!this.bombWave) { return; }
+        this.bombWave.radius += BOMB.WAVE_SPEED * dt;
+        if (this.bombWave.radius > BOMB.WAVE_MAX_RADIUS) { this.bombWave = null; }
     }
 
     _drawFX(dt) {
@@ -356,6 +453,11 @@ export class GameScene extends Phaser.Scene {
             this.fxGraphics.fillStyle(p.color, p.life);
             this.fxGraphics.fillCircle(p.x, p.y, p.size);
         }
+
+        if (!this.bombWave) { return; }
+        const { x, y, radius } = this.bombWave;
+        this.fxGraphics.lineStyle(14, 0xffcc00, 1 - radius / BOMB.WAVE_MAX_RADIUS);
+        this.fxGraphics.strokeCircle(x, y, radius);
     }
 
     // =====================================================================
@@ -411,21 +513,33 @@ export class GameScene extends Phaser.Scene {
         // Lives
         this.hudLives = this.add.text(10, 40, 'LIVES: 3', textStyle(13, '#00ff00')).setDepth(HUD_DEPTH).setScrollFactor(0);
 
+        // Bombs
+        this.hudBombs = this.add.text(10, 58, '', textStyle(13, '#ffcc00')).setDepth(HUD_DEPTH).setScrollFactor(0);
+
         // Score (centred)
         this.hudScore = this.add.text(CANVAS.WIDTH / 2, 10, 'SCORE: 0', textStyle(18))
             .setOrigin(0.5, 0).setDepth(HUD_DEPTH).setScrollFactor(0);
 
-        // Power-up indicators (right side)
+        // Combo (below score)
+        this.hudCombo = this.add.text(CANVAS.WIDTH / 2, 36, '', textStyle(14, '#ffcc00'))
+            .setOrigin(0.5, 0).setDepth(HUD_DEPTH).setScrollFactor(0);
+
+        // Banner for waves and boss warnings
+        this.bannerTimer = 0;
+        this.hudBanner = this.add.text(CANVAS.WIDTH / 2, CANVAS.HEIGHT * 0.35, '', textStyle(44))
+            .setOrigin(0.5).setAlign('center').setDepth(HUD_DEPTH).setScrollFactor(0);
+
+        // Power-up indicators (right side, below the pause and mute buttons)
         this.hudPowerupTexts = [];
         for (let i = 0; i < 3; i++) {
-            const t = this.add.text(CANVAS.WIDTH - 10, 10 + i * 22, '', textStyle(11, '#00ffff'))
+            const t = this.add.text(CANVAS.WIDTH - 10, 60 + i * 22, '', textStyle(11, '#00ffff'))
                 .setOrigin(1, 0).setDepth(HUD_DEPTH).setScrollFactor(0);
             this.hudPowerupTexts.push(t);
         }
 
         // Boss health bar (hidden initially)
         this.hudBossGroup = this.add.graphics().setDepth(HUD_DEPTH).setScrollFactor(0);
-        this.hudBossLabel = this.add.text(CANVAS.WIDTH / 2, CANVAS.HEIGHT - 60, '', textStyle(12, '#ff3333'))
+        this.hudBossLabel = this.add.text(CANVAS.WIDTH / 2, CANVAS.HEIGHT - 74, '', textStyle(12, '#ff6666'))
             .setOrigin(0.5, 0).setDepth(HUD_DEPTH).setScrollFactor(0);
         this.hudBossVisible = false;
 
@@ -434,12 +548,26 @@ export class GameScene extends Phaser.Scene {
 
     _showHUD(visible) {
         const els = [
-            this.hudHpLabel, this.hudHealthBg, this.hudLives,
-            this.hudScore, this.hudBossLabel, this.hudBossGroup,
+            this.hudHpLabel, this.hudHealthBg, this.hudLives, this.hudBombs,
+            this.hudScore, this.hudCombo, this.hudBanner, this.hudBossLabel, this.hudBossGroup,
             ...this.hudPowerupTexts
         ];
         for (const el of els) if (el) el.setVisible(visible);
         if (!visible && this.hudBossGroup) this.hudBossGroup.clear();
+    }
+
+    _showWaveBanner() {
+        this._showBanner(`WAVE ${this.spawnManager.getWaveNumber() + 1}`, BANNER.WAVE_COLOR);
+    }
+
+    _showBanner(text, color) {
+        this.bannerTimer = BANNER.DURATION;
+        this.hudBanner.setText(text).setColor(color).setAlpha(1);
+    }
+
+    _updateBanner(dt) {
+        this.bannerTimer = Math.max(0, this.bannerTimer - dt);
+        this.hudBanner.setAlpha(Math.min(1, this.bannerTimer / BANNER.FADE));
     }
 
     _updateHUD() {
@@ -450,17 +578,22 @@ export class GameScene extends Phaser.Scene {
         const hpc = hp > 0.5 ? 0x00ff00 : hp > 0.25 ? 0xffff00 : 0xff0000;
         this.hudHealthBg.clear();
         this.hudHealthBg.fillStyle(0x333333, 1);
-        this.hudHealthBg.fillRect(36, 10, 120, 14);
+        this.hudHealthBg.fillRect(36, 10, HP_BAR_WIDTH, 14);
         this.hudHealthBg.fillStyle(hpc, 1);
-        this.hudHealthBg.fillRect(36, 10, 120 * hp, 14);
+        this.hudHealthBg.fillRect(36, 10, HP_BAR_WIDTH * hp, 14);
         this.hudHealthBg.lineStyle(1, 0x666666, 1);
-        this.hudHealthBg.strokeRect(36, 10, 120, 14);
+        this.hudHealthBg.strokeRect(36, 10, HP_BAR_WIDTH, 14);
 
         // Lives
         this.hudLives.setText(`LIVES: ${this.player.lives}`);
+        this.hudBombs.setText(`BOMBS: ${this.bombs}`);
 
         // Score
         this.hudScore.setText(`SCORE: ${this.score.toLocaleString()}`);
+
+        // Combo
+        const combo = this.comboTracker;
+        this.hudCombo.setText(combo.isVisible() ? `COMBO ${combo.count}  x${combo.getMultiplier()}` : '');
 
         // Power-up timers
         const pups = this.player.getActivePowerUps();
@@ -495,7 +628,7 @@ export class GameScene extends Phaser.Scene {
 
     _hideBossHealthHUD() {
         if (this.hudBossGroup) this.hudBossGroup.setVisible(false).clear();
-        if (this.hudBossLabel) this.hudBossLabel.setVisible(false);
+        if (this.hudBossLabel) this.hudBossLabel.setText('').setVisible(false);
     }
 
     // =====================================================================
@@ -509,6 +642,7 @@ export class GameScene extends Phaser.Scene {
         this.keyS    = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.S);
         this.keyD    = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.D);
         this.keySpace = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.SPACE);
+        this.keyB    = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.B);
         this.keyP    = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.P);
         this.keyEsc  = this.input.keyboard.addKey(Phaser.Input.Keyboard.KeyCodes.ESC);
 
@@ -527,9 +661,10 @@ export class GameScene extends Phaser.Scene {
     }
 
     _getMovementDir() {
-        if (this.touchController && this.touchController.isActive()) {
-            return this.touchController.getDirection();
-        }
+        // Touchscreen laptops have both inputs, so only let the joystick win while it's in use
+        const touch = this.touchController.getDirection();
+        if (touch.x !== 0 || touch.y !== 0) { return touch; }
+
         let x = 0, y = 0;
         if (this.cursors.left.isDown  || this.keyA.isDown) x = -1;
         if (this.cursors.right.isDown || this.keyD.isDown) x =  1;
@@ -552,6 +687,7 @@ export class GameScene extends Phaser.Scene {
 
     _setupUICallbacks() {
         this.uiManager.setCallback('start',   () => this._startGame());
+        this.uiManager.setCallback('pause',   () => this._pauseGame());
         this.uiManager.setCallback('resume',  () => this._resumeGame());
         this.uiManager.setCallback('quit',    () => this._quitToMenu());
         this.uiManager.setCallback('restart', () => this._startGame());
@@ -578,5 +714,7 @@ export class GameScene extends Phaser.Scene {
         this.enemies       = [];
         this.powerUps      = [];
         this.explosions    = [];
+        this.bombWave      = null;
+        this.scorePopups.clear();
     }
 }

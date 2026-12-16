@@ -14,6 +14,7 @@ export class UIManager {
 
             // Buttons
             startButton: document.getElementById('start-button'),
+            pauseButton: document.getElementById('pause-button'),
             resumeButton: document.getElementById('resume-button'),
             quitButton: document.getElementById('quit-button'),
             restartButton: document.getElementById('restart-button'),
@@ -49,6 +50,7 @@ export class UIManager {
         // Button callbacks
         this.callbacks = {
             start: null,
+            pause: null,
             resume: null,
             quit: null,
             restart: null,
@@ -75,6 +77,10 @@ export class UIManager {
     setupButtonListeners() {
         this.elements.startButton.addEventListener('click', () => {
             if (this.callbacks.start) this.callbacks.start();
+        });
+
+        this.elements.pauseButton.addEventListener('click', () => {
+            if (this.callbacks.pause) { this.callbacks.pause(); }
         });
 
         this.elements.resumeButton.addEventListener('click', () => {
@@ -171,6 +177,8 @@ export class UIManager {
         this.elements.startScreen.classList.add('hidden');
         this.elements.pauseScreen.classList.add('hidden');
         this.elements.gameoverScreen.classList.add('hidden');
+
+        this.elements.pauseButton.classList.toggle('hidden', screenName !== 'game');
 
         // Show requested screen
         switch (screenName) {

@@ -10,7 +10,7 @@ export class PowerUp extends Entity {
         this.type     = type;
         this.colorInt = hexColor(POWERUPS.COLORS[type] || '#ffffff');
         this.speed    = POWERUPS.SPEED;
-        this.duration = POWERUPS.DURATION[type.toUpperCase()] || 0;
+        this.duration = POWERUPS.DURATION[type] ?? 0;
 
         this.time      = 0;
         this.bobOffset = Math.random() * Math.PI * 2;
@@ -129,6 +129,25 @@ export class PowerUp extends Entity {
                 }
                 break;
 
+            case POWERUP_TYPES.MISSILE:
+                g.fillTriangle(-size * 0.7, size, size * 0.7, size, 0, size * 0.1);
+                g.fillRect(-size * 0.25, -size * 0.4, size * 0.5, size * 1.2);
+                g.fillStyle(0xff4444, 1);
+                g.fillTriangle(-size * 0.25, -size * 0.4, size * 0.25, -size * 0.4, 0, -size);
+                break;
+
+            case POWERUP_TYPES.LASER:
+                g.fillRect(-size * 0.2, -size, size * 0.4, size * 2);
+                g.strokeRect(-size * 0.2, -size, size * 0.4, size * 2);
+                break;
+
+            case POWERUP_TYPES.DRONES:
+                for (const x of [-size * 0.55, size * 0.55]) {
+                    g.fillTriangle(x, -size * 0.6, x - size * 0.45, size * 0.5, x + size * 0.45, size * 0.5);
+                    g.strokeTriangle(x, -size * 0.6, x - size * 0.45, size * 0.5, x + size * 0.45, size * 0.5);
+                }
+                break;
+
             default:
                 g.fillCircle(0, 0, size * 0.8);
                 g.strokeCircle(0, 0, size * 0.8);
@@ -143,7 +162,10 @@ export function getRandomPowerUpType() {
         [POWERUP_TYPES.SPEED_BOOST]:     15,
         [POWERUP_TYPES.HEALTH]:          25,
         [POWERUP_TYPES.EXTRA_LIFE]:       5,
-        [POWERUP_TYPES.RAPID_FIRE]:      20
+        [POWERUP_TYPES.RAPID_FIRE]:      20,
+        [POWERUP_TYPES.MISSILE]:         12,
+        [POWERUP_TYPES.LASER]:           12,
+        [POWERUP_TYPES.DRONES]:          12
     };
     const total = Object.values(weights).reduce((a, b) => a + b, 0);
     let r = Math.random() * total;

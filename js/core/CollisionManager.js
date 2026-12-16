@@ -9,6 +9,7 @@ export class CollisionManager {
         this.results = {
             playerHit: false,
             enemiesDestroyed: [],
+            blasts: [],
             powerUpsCollected: [],
             bossHit: false
         };
@@ -21,6 +22,7 @@ export class CollisionManager {
         this.results = {
             playerHit: false,
             enemiesDestroyed: [],
+            blasts: [],
             powerUpsCollected: [],
             bossHit: false
         };
@@ -68,7 +70,7 @@ export class CollisionManager {
 
         // Player bullets vs boss
         if (boss && boss.isFighting()) {
-            this.checkBulletsVsBoss(playerBullets, boss);
+            this.checkBulletsVsBoss(playerBullets, boss, enemies);
         }
 
         // Enemy bullets vs player
@@ -96,37 +98,54 @@ export class CollisionManager {
      */
     checkBulletsVsEnemies(bullets, enemies) {
         for (const bullet of bullets) {
-            if (!bullet.isActive()) continue;
-
             for (const enemy of enemies) {
-                if (!enemy.isActive()) continue;
-
-                if (this.checkAABB(bullet, enemy)) {
-                    bullet.destroy();
-                    const destroyed = enemy.takeDamage(bullet.damage);
-
-                    if (destroyed) {
-                        this.results.enemiesDestroyed.push({
-                            enemy: enemy,
-                            position: enemy.position.clone(),
-                            score: enemy.score
-                        });
-                    }
-                    break; // Bullet can only hit one enemy
-                }
+                // Stops at the first hit unless the bullet passes through
+                if (!bullet.isActive()) { break; }
+                if (this.bulletHits(bullet, enemy)) { this.hitEnemy(bullet, enemy, enemies); }
             }
         }
+    }
+
+    bulletHits(bullet, target) {
+        return target.isActive() && bullet.canHit(target) && this.checkAABB(bullet, target);
+    }
+
+    hitEnemy(bullet, enemy, enemies) {
+        bullet.onHit(enemy);
+        this.damageEnemy(enemy, bullet.damage);
+        this.applyBlast(bullet, enemies, enemy);
+    }
+
+    damageEnemy(enemy, damage) {
+        if (!enemy.takeDamage(damage)) { return; }
+        this.results.enemiesDestroyed.push({
+            enemy: enemy,
+            position: enemy.position.clone(),
+            score: enemy.score
+        });
+    }
+
+    /** Damage the enemies around a missile impact. The target hit directly is skipped. */
+    applyBlast(bullet, enemies, directTarget) {
+        if (!bullet.blastRadius) { return; }
+        const { x, y } = bullet.position;
+        this.results.blasts.push({ x, y });
+
+        const caught = enemies.filter(e => e !== directTarget && e.isActive() &&
+            Math.hypot(e.position.x - x, e.position.y - y) < bullet.blastRadius);
+        for (const enemy of caught) { this.damageEnemy(enemy, bullet.damage); }
     }
 
     /**
      * Check player bullets against boss
      */
-    checkBulletsVsBoss(bullets, boss) {
+    checkBulletsVsBoss(bullets, boss, enemies) {
         for (const bullet of bullets) {
             if (!bullet.isActive()) continue;
 
-            if (this.checkAABB(bullet, boss)) {
-                bullet.destroy();
+            if (this.bulletHits(bullet, boss)) {
+                bullet.onHit(boss);
+                this.applyBlast(bullet, enemies, boss);
                 const destroyed = boss.takeDamage(bullet.damage);
 
                 if (destroyed) {

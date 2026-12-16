@@ -89,17 +89,24 @@ export const POWERUP_TYPES = {
     SPEED_BOOST: 'speed',
     HEALTH: 'health',
     EXTRA_LIFE: 'life',
-    RAPID_FIRE: 'rapid'
+    RAPID_FIRE: 'rapid',
+    MISSILE: 'missile',
+    LASER: 'laser',
+    DRONES: 'drones'
 };
 
 export const POWERUPS = {
     SIZE: 24,
     SPEED: 90,
-    DROP_CHANCE: 0.15,
+    DROP_CHANCE: 0.2,
+    // Keyed by POWERUP_TYPES value, like COLORS
     DURATION: {
-        SHIELD: 5,
-        SPEED_BOOST: 8,
-        RAPID_FIRE: 6
+        shield: 5,
+        speed: 8,
+        rapid: 6,
+        missile: 12,
+        laser: 12,
+        drones: 12
     },
     COLORS: {
         weapon: '#ffff00',
@@ -107,8 +114,21 @@ export const POWERUPS = {
         speed: '#00ff00',
         health: '#ff4444',
         life: '#ff69b4',
-        rapid: '#ff8800'
+        rapid: '#ff8800',
+        missile: '#ffffff',
+        laser: '#dd88ff',
+        drones: '#66aaff'
     }
+};
+
+/** Timed weapons that fire alongside the main gun. COOLDOWN is in seconds. */
+export const SPECIAL_WEAPONS = {
+    missile: {
+        COOLDOWN: 0.9, DAMAGE: 40, SPEED: 380, SIZE: 12, MUZZLE_OFFSET: 18,
+        TURN_RATE: 7, LIFETIME: 4, BLAST_RADIUS: 70, BLAST_DURATION: 0.3
+    },
+    laser:  { COOLDOWN: 0.45, DAMAGE: 50, SPEED: 900, WIDTH: 8, LENGTH: 50 },
+    drones: { COOLDOWN: 0.25, DAMAGE: 15, OFFSET_X: 42, OFFSET_Y: 10 }
 };
 
 export const SPAWN = {
@@ -152,6 +172,9 @@ export const BOMB = {
     WAVE_MAX_RADIUS: 900
 };
 
+/** Seconds between the boss dying and the level result, so the explosion can be seen. */
+export const LEVEL_END_DELAY = 1.5;
+
 export const SCORE_POPUP = {
     DURATION: 0.8,
     RISE_SPEED: 50
@@ -191,7 +214,8 @@ export const GAME_STATES = {
     MENU:      'menu',
     PLAYING:   'playing',
     PAUSED:    'paused',
-    GAME_OVER: 'gameover'
+    GAME_OVER: 'gameover',
+    LEVEL_END: 'levelend'
 };
 
 /** Convert CSS hex colour string to Phaser integer */

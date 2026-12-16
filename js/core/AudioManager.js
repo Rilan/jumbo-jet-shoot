@@ -125,6 +125,20 @@ export class AudioManager {
         this.playTone({ type: 'triangle', from: pitch, to: pitch * 1.5, duration: 0.2, volume: 0.25 });
     }
 
+    playMissile() {
+        this.playTone({ type: 'sawtooth', from: 120, to: 420, duration: 0.3, volume: 0.12 });
+    }
+
+    playLaser() {
+        this.playTone({ type: 'sine', from: 1500, to: 300, duration: 0.2, volume: 0.15 });
+    }
+
+    playLevelComplete() {
+        [523, 659, 784, 1047].forEach((note, i) => {
+            this.playTone({ type: 'triangle', from: note, to: note, delay: i * 0.14, duration: 0.3, volume: 0.25 });
+        });
+    }
+
     /**
      * Play enemy destroyed sound - explosion pop
      */

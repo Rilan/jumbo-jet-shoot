@@ -31,6 +31,9 @@ export class Bullet extends Entity {
         if (!this.isInBounds(CANVAS.WIDTH, CANVAS.HEIGHT)) this.destroy();
     }
 
+    canHit() { return true; }
+    onHit() { this.destroy(); }
+
     draw() {
         if (!this.graphic) return;
         const g = this.graphic;
@@ -38,7 +41,11 @@ export class Bullet extends Entity {
         g.setRotation(this.angle + Math.PI / 2);
         g.clear();
 
-        // Trail
+        this._drawTrail(g);
+        this._drawBody(g);
+    }
+
+    _drawTrail(g) {
         for (let i = 0; i < this.trail.length; i++) {
             const tp   = this.trail[i];
             const size = (1 - i / this.maxTrailLength) * 3;
@@ -53,7 +60,9 @@ export class Bullet extends Entity {
             g.fillStyle(this.colorInt, tp.alpha * 0.5);
             g.fillCircle(lx, ly, size);
         }
+    }
 
+    _drawBody(g) {
         // Bullet body (ellipse centred at local origin)
         g.fillStyle(this.colorInt, 1);
         g.fillEllipse(0, 0, this.width, this.height);

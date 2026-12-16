@@ -1,4 +1,5 @@
 import { LeaderboardManager } from '../core/LeaderboardManager.js';
+import { LevelScreens } from './LevelScreens.js';
 
 /**
  * Manages all UI elements (HUD, screens, etc.)
@@ -11,8 +12,11 @@ export class UIManager {
             startScreen: document.getElementById('start-screen'),
             pauseScreen: document.getElementById('pause-screen'),
             gameoverScreen: document.getElementById('gameover-screen'),
+            levelsScreen: document.getElementById('levels-screen'),
+            resultScreen: document.getElementById('result-screen'),
 
             // Buttons
+            levelsButton: document.getElementById('levels-button'),
             startButton: document.getElementById('start-button'),
             pauseButton: document.getElementById('pause-button'),
             resumeButton: document.getElementById('resume-button'),
@@ -20,6 +24,10 @@ export class UIManager {
             restartButton: document.getElementById('restart-button'),
             menuButton: document.getElementById('menu-button'),
             leaderboardButton: document.getElementById('leaderboard-button'),
+            levelsBackButton: document.getElementById('levels-back-button'),
+            nextLevelButton: document.getElementById('next-level-button'),
+            retryLevelButton: document.getElementById('retry-level-button'),
+            resultLevelsButton: document.getElementById('result-levels-button'),
 
             // Game over
             finalScore: document.getElementById('final-score'),
@@ -54,8 +62,21 @@ export class UIManager {
             resume: null,
             quit: null,
             restart: null,
-            menu: null
+            menu: null,
+            levels: null,
+            playLevel: null,
+            nextLevel: null,
+            retryLevel: null
         };
+
+        this.screens = {
+            start:    this.elements.startScreen,
+            pause:    this.elements.pauseScreen,
+            gameover: this.elements.gameoverScreen,
+            levels:   this.elements.levelsScreen,
+            result:   this.elements.resultScreen
+        };
+        this.levelScreens = new LevelScreens(index => this.callbacks.playLevel?.(index));
 
         // Audio manager reference (set by Game)
         this.audioManager = null;
@@ -98,6 +119,12 @@ export class UIManager {
         this.elements.menuButton.addEventListener('click', () => {
             if (this.callbacks.menu) this.callbacks.menu();
         });
+
+        this.elements.levelsButton.addEventListener('click', () => this.callbacks.levels?.());
+        this.elements.resultLevelsButton.addEventListener('click', () => this.callbacks.levels?.());
+        this.elements.levelsBackButton.addEventListener('click', () => this.callbacks.menu?.());
+        this.elements.nextLevelButton.addEventListener('click', () => this.callbacks.nextLevel?.());
+        this.elements.retryLevelButton.addEventListener('click', () => this.callbacks.retryLevel?.());
 
         this.elements.leaderboardButton.addEventListener('click', () => {
             this.showLeaderboard(this.currentScore, true);
@@ -173,28 +200,25 @@ export class UIManager {
      * Show a specific screen
      */
     showScreen(screenName) {
-        // Hide all screens
-        this.elements.startScreen.classList.add('hidden');
-        this.elements.pauseScreen.classList.add('hidden');
-        this.elements.gameoverScreen.classList.add('hidden');
-
-        this.elements.pauseButton.classList.toggle('hidden', screenName !== 'game');
-
-        // Show requested screen
-        switch (screenName) {
-            case 'start':
-                this.elements.startScreen.classList.remove('hidden');
-                break;
-            case 'pause':
-                this.elements.pauseScreen.classList.remove('hidden');
-                break;
-            case 'gameover':
-                this.elements.gameoverScreen.classList.remove('hidden');
-                break;
-            case 'game':
-                // HUD is now rendered by Phaser — nothing to do here
-                break;
+        // 'game' has no overlay: Phaser draws the HUD
+        for (const [name, element] of Object.entries(this.screens)) {
+            element.classList.toggle('hidden', name !== screenName);
         }
+
+        const isPlaying = screenName === 'game';
+        this.elements.pauseButton.classList.toggle('hidden', !isPlaying);
+        // The touch controls would otherwise cover buttons near the bottom of a menu
+        document.body.classList.toggle('menu-open', !isPlaying);
+    }
+
+    showLevels(progress) {
+        this.levelScreens.renderLevels(progress);
+        this.showScreen('levels');
+    }
+
+    showLevelResult(result) {
+        this.levelScreens.renderResult(result);
+        this.showScreen('result');
     }
 
     /** HUD is rendered by Phaser — these are kept for API compatibility. */

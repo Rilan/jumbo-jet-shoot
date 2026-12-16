@@ -223,6 +223,24 @@ body {
 }
 
 #fire-button span { color: #ff4444; font-weight: bold; font-size: 0.85rem; text-shadow: 0 0 5px #ff4444; }
+#bomb-button {
+    position: absolute;
+    bottom: calc(130px + env(safe-area-inset-bottom, 0px));
+    right: 35px;
+    width: 60px;
+    height: 60px;
+    padding: 0;
+    background: rgba(255, 204, 0, 0.25);
+    border: 3px solid rgba(255, 204, 0, 0.7);
+    border-radius: 50%;
+    color: #ffcc00;
+    font-weight: bold;
+    font-size: 0.75rem;
+    pointer-events: auto;
+    touch-action: none;
+}
+#bomb-button:active { background: rgba(255, 204, 0, 0.6); }
+
 #fire-button.active { background: rgba(255,68,68,0.65); box-shadow: 0 0 20px rgba(255,68,68,0.8); transform: scale(0.94); }
 
 /* ========================================================

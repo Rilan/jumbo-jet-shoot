@@ -21,7 +21,8 @@ export class TouchController {
             container: null,
             joystickBase: null,
             joystickKnob: null,
-            fireButton: null
+            fireButton: null,
+            bombButton: null
         };
 
         // Joystick config
@@ -30,6 +31,8 @@ export class TouchController {
         // Touch identifiers to track multi-touch
         this.joystickTouchId = null;
         this.fireTouchId = null;
+
+        this.bombPressed = false;
     }
 
     /**
@@ -50,6 +53,7 @@ export class TouchController {
         this.elements.joystickBase = document.getElementById('joystick-base');
         this.elements.joystickKnob = document.getElementById('joystick-knob');
         this.elements.fireButton = document.getElementById('fire-button');
+        this.elements.bombButton = document.getElementById('bomb-button');
 
         if (!this.elements.container) {
             console.warn('Touch controls elements not found');
@@ -79,6 +83,8 @@ export class TouchController {
         this.elements.fireButton.addEventListener('touchstart', (e) => this.onFireStart(e), { passive: false });
         this.elements.fireButton.addEventListener('touchend', (e) => this.onFireEnd(e), { passive: false });
         this.elements.fireButton.addEventListener('touchcancel', (e) => this.onFireEnd(e), { passive: false });
+
+        this.elements.bombButton.addEventListener('pointerdown', () => { this.bombPressed = true; });
 
         // Prevent default touch behavior on controls
         this.elements.container.addEventListener('touchstart', (e) => e.preventDefault(), { passive: false });
@@ -212,6 +218,16 @@ export class TouchController {
      */
     isFiring() {
         return this.fireActive;
+    }
+
+    /**
+     * Report a bomb press once, then clear it
+     * @returns {boolean}
+     */
+    consumeBombPress() {
+        const pressed = this.bombPressed;
+        this.bombPressed = false;
+        return pressed;
     }
 
     /**

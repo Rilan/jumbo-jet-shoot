@@ -1,3 +1,5 @@
+import { BOSS_SPECIALS } from '../utils/Constants.js';
+
 /**
  * Collision detection manager using AABB
  */
@@ -193,6 +195,23 @@ export class CollisionManager {
             this.results.playerHit = true;
             this.results.collisionDamage = 30;
         }
+
+        const beam = boss.getBeam();
+        if (beam && this.beamHits(beam, player)) {
+            this.results.playerHit = true;
+            this.results.collisionDamage = BOSS_SPECIALS.LASER.DAMAGE;
+        }
+    }
+
+    /** Distance from the target's centre to the beam segment, against their combined half widths. */
+    beamHits(beam, target) {
+        const dx = beam.x2 - beam.x1;
+        const dy = beam.y2 - beam.y1;
+        const { x, y } = target.getCenter();
+        const along    = ((x - beam.x1) * dx + (y - beam.y1) * dy) / (dx * dx + dy * dy);
+        const t        = Math.max(0, Math.min(1, along));
+        const distance = Math.hypot(x - (beam.x1 + t * dx), y - (beam.y1 + t * dy));
+        return distance < (beam.width + target.width) / 2;
     }
 
     /**

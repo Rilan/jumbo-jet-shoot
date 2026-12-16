@@ -1,14 +1,19 @@
 import { Entity } from './Entity.js';
 import { Vector2 } from '../utils/Vector2.js';
-import { BOSS, CANVAS, hexColor } from '../utils/Constants.js';
+import { BOSS, CANVAS } from '../utils/Constants.js';
 
 const DEPTH = 35;
 
+/**
+ * Shared boss behaviour. Types in BossTypes.js supply NAME, PATTERNS, drawHull()
+ * and a signature attack through startSpecial(), updateSpecial() and drawSpecial().
+ */
 export class Boss extends Entity {
     constructor(scene, x, y, level = 1) {
         super(scene, x, y, BOSS.WIDTH, BOSS.HEIGHT, DEPTH);
 
         this.level    = level;
+        this.endlessLevel = Math.max(0, level - BOSS.SPAWN_THRESHOLDS.length);
         this.health   = this.calculateHealth();
         this.maxHealth = this.health;
         this.speed    = BOSS.SPEED;
@@ -24,8 +29,15 @@ export class Boss extends Entity {
         this.moveDuration = 2;
 
         this.attackTimer   = 0;
-        this.attackCooldown = 1.5;
-        this.currentPattern = 'spread';
+        this.attackCooldown = this.calculateAttackCooldown();
+        this.currentPattern = this.constructor.PATTERNS[0];
+
+        // Start part-charged so even a short fight shows the signature attack
+        this.specialTimer   = BOSS.SPECIAL_COOLDOWN / 2;
+        this.specialTime    = 0;
+        this.specialActive  = false;
+        this.pendingShots   = [];
+        this.pendingSummons = [];
 
         this.time        = 0;
         this.damageFlash = 0;
@@ -33,8 +45,22 @@ export class Boss extends Entity {
     }
 
     calculateHealth() {
-        const threshold = BOSS.SPAWN_THRESHOLDS[this.level - 1] || 1000;
-        return Math.floor(threshold / BOSS.HEALTH_MULTIPLIER) * 10 + 200;
+        const threshold  = BOSS.SPAWN_THRESHOLDS[this.level - 1] ?? BOSS.SPAWN_THRESHOLDS.at(-1);
+        const baseHealth = Math.floor(threshold / BOSS.HEALTH_MULTIPLIER) * 10 + 200;
+        return Math.round(baseHealth * (1 + this.endlessLevel * BOSS.ENDLESS.HEALTH_STEP));
+    }
+
+    get name() { return this.constructor.NAME; }
+
+    getCooldownScale() {
+        return Math.max(
+            BOSS.ENDLESS.MIN_COOLDOWN_SCALE,
+            1 - this.endlessLevel * BOSS.ENDLESS.COOLDOWN_STEP
+        );
+    }
+
+    calculateAttackCooldown() {
+        return Math.max(0.5, 1.5 - this.phase * 0.3) * this.getCooldownScale();
     }
 
     calculateScore() { return this.level * 1000; }
@@ -62,6 +88,12 @@ export class Boss extends Entity {
     }
 
     updateFighting(dt, playerPosition) {
+        if (this.specialActive) {
+            this.specialTime += dt;
+            this.updateSpecial(dt);
+            return;
+        }
+
         this.moveTimer += dt;
         if (this.moveTimer >= this.moveDuration) {
             this.moveTimer = 0;
@@ -75,6 +107,44 @@ export class Boss extends Entity {
         this.position.x = Math.max(margin, Math.min(CANVAS.WIDTH - margin, this.position.x));
 
         this.attackTimer += dt;
+
+        this.specialTimer += dt;
+        if (this.specialTimer >= BOSS.SPECIAL_COOLDOWN * this.getCooldownScale()) {
+            this.specialActive = true;
+            this.specialTime   = 0;
+            this.startSpecial(playerPosition);
+        }
+    }
+
+    // ---- Signature attack hooks ----
+    startSpecial() {}
+    updateSpecial() { this.endSpecial(); }
+    drawSpecial() {}
+    drawHull() {}
+
+    endSpecial() {
+        this.specialActive = false;
+        this.specialTimer  = 0;
+        this.attackTimer   = 0;
+    }
+
+    /** Active laser segment, or null. */
+    getBeam() { return null; }
+
+    /** Return and clear the bullets and escorts queued by the signature attack. */
+    takePending() {
+        const pending = { shots: this.pendingShots, summons: this.pendingSummons };
+        this.pendingShots   = [];
+        this.pendingSummons = [];
+        return pending;
+    }
+
+    getWarningAlpha() { return 0.14 + Math.sin(this.time * 14) * 0.06; }
+
+    /** Shade a danger zone given in canvas coordinates. */
+    fillDanger(g, left, top, right, bottom) {
+        g.fillStyle(0xff3333, this.getWarningAlpha());
+        g.fillRect(left - this.position.x, top - this.position.y, right - left, bottom - top);
     }
 
     updateDefeated() {
@@ -93,15 +163,15 @@ export class Boss extends Entity {
             if (hp <= BOSS.PHASES[i].healthPercent) {
                 if (this.phase !== i) {
                     this.phase = i;
-                    this.currentPattern = BOSS.PHASES[i].pattern;
-                    this.attackCooldown = Math.max(0.5, 1.5 - this.phase * 0.3);
+                    this.currentPattern = this.constructor.PATTERNS[i];
+                    this.attackCooldown = this.calculateAttackCooldown();
                 }
                 break;
             }
         }
     }
 
-    canAttack() { return this.state === 'fighting' && this.attackTimer >= this.attackCooldown; }
+    canAttack() { return this.state === 'fighting' && !this.specialActive && this.attackTimer >= this.attackCooldown; }
     attack() { this.attackTimer = 0; }
 
     getAttackPattern(playerPosition) {
@@ -167,32 +237,8 @@ export class Boss extends Entity {
         g.setPosition(px, py);
         g.clear();
 
-        // Main body
-        g.fillStyle(fl ? 0xffffff : 0xcc0000, 1);
-        g.beginPath();
-        g.moveTo(0,      -h / 2);
-        g.lineTo(-w / 2,  h / 4);
-        g.lineTo(-w / 3,  h / 2);
-        g.lineTo( w / 3,  h / 2);
-        g.lineTo( w / 2,  h / 4);
-        g.closePath();
-        g.fillPath();
-
-        // Wings
-        g.fillStyle(fl ? 0xffffff : 0xaa0000, 1);
-        g.beginPath();
-        g.moveTo(-w / 3,      0);
-        g.lineTo(-w / 2 - 18, h / 3);
-        g.lineTo(-w / 2,      h / 4);
-        g.closePath();
-        g.fillPath();
-
-        g.beginPath();
-        g.moveTo( w / 3,      0);
-        g.lineTo( w / 2 + 18, h / 3);
-        g.lineTo( w / 2,      h / 4);
-        g.closePath();
-        g.fillPath();
+        if (this.specialActive) { this.drawSpecial(g); }
+        this.drawHull(g, w, h, fl);
 
         // Cockpit
         g.fillStyle(fl ? 0xffffff : 0x330000, 1);
@@ -206,11 +252,6 @@ export class Boss extends Entity {
         // Eye glow ring
         g.lineStyle(2, eyeColor, 0.5);
         g.strokeCircle(0, -h / 6, 14);
-
-        // Cannons
-        g.fillStyle(0x660000, 1);
-        g.fillRect(-w / 2 - 5, h / 4,      14, 18);
-        g.fillRect( w / 2 - 9, h / 4,      14, 18);
 
         // Engine glow
         const pulse = Math.sin(this.time * 10) * 0.3 + 0.7;

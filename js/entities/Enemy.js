@@ -1,19 +1,19 @@
 import { Entity } from './Entity.js';
 import { Vector2 } from '../utils/Vector2.js';
-import { ENEMIES, ENEMY_TYPES, CANVAS, hexColor } from '../utils/Constants.js';
+import { ENEMIES, ENEMY_TYPES, FORMATION, CANVAS, hexColor } from '../utils/Constants.js';
 
 const DEPTH = 30;
 
 export class Enemy extends Entity {
-    constructor(scene, x, y, type = ENEMY_TYPES.BASIC) {
+    constructor(scene, x, y, type = ENEMY_TYPES.BASIC, scaling = { health: 1, speed: 1 }) {
         const cfg = ENEMIES[type.toUpperCase()] || ENEMIES.BASIC;
         super(scene, x, y, cfg.WIDTH, cfg.HEIGHT, DEPTH);
 
         this.type     = type;
         this.config   = cfg;
-        this.health   = cfg.HEALTH;
-        this.maxHealth = cfg.HEALTH;
-        this.speed    = cfg.SPEED;
+        this.health   = Math.round(cfg.HEALTH * scaling.health);
+        this.maxHealth = this.health;
+        this.speed    = cfg.SPEED * scaling.speed;
         this.score    = cfg.SCORE;
         this.colorInt = hexColor(cfg.COLOR);
 
@@ -44,6 +44,10 @@ export class Enemy extends Entity {
     updateBasic(dt) {
         this.velocity.set(0, this.speed);
         this.position.y += this.velocity.y * dt;
+
+        if (this.targetX === undefined) { return; }
+        const dx = this.targetX - this.position.x;
+        this.position.x += Math.sign(dx) * Math.min(Math.abs(dx), FORMATION.DRIFT_SPEED * dt);
     }
 
     updateZigZag(dt) {
@@ -185,6 +189,6 @@ export class Enemy extends Entity {
     }
 }
 
-export function createEnemy(scene, x, y, type) {
-    return new Enemy(scene, x, y, type);
+export function createEnemy(scene, x, y, type, scaling) {
+    return new Enemy(scene, x, y, type, scaling);
 }

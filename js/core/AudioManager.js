@@ -87,6 +87,45 @@ export class AudioManager {
     }
 
     /**
+     * Play a short tone that slides between two frequencies
+     */
+    playTone({ type, from, to, delay = 0, duration, volume }) {
+        if (!this.initialized || this.isMuted) return;
+
+        const start = this.audioContext.currentTime + delay;
+        const osc   = this.audioContext.createOscillator();
+        const gain  = this.audioContext.createGain();
+        osc.connect(gain);
+        gain.connect(this.sfxGain);
+
+        osc.type = type;
+        osc.frequency.setValueAtTime(from, start);
+        osc.frequency.exponentialRampToValueAtTime(to, start + duration);
+        gain.gain.setValueAtTime(volume, start);
+        gain.gain.exponentialRampToValueAtTime(0.01, start + duration);
+
+        osc.start(start);
+        osc.stop(start + duration);
+    }
+
+    /**
+     * Play boss warning - three siren sweeps
+     */
+    playBossWarning() {
+        for (const delay of [0, 0.45, 0.9]) {
+            this.playTone({ type: 'sawtooth', from: 300, to: 620, delay, duration: 0.4, volume: 0.18 });
+        }
+    }
+
+    /**
+     * Play combo level-up - pitch rises with the multiplier
+     */
+    playComboUp(multiplier) {
+        const pitch = 440 * multiplier;
+        this.playTone({ type: 'triangle', from: pitch, to: pitch * 1.5, duration: 0.2, volume: 0.25 });
+    }
+
+    /**
      * Play enemy destroyed sound - explosion pop
      */
     playEnemyDestroyed() {
